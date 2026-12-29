@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  MPLBACKEND: "Agg"
+
+jobs:
+  lint-typecheck:
+    name: Ruff & Mypy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and dev tools
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Run ruff lint
+        run: ruff check .
+
+      - name: Run ruff format check
+        run: ruff format --check .
+
+      - name: Run mypy strict check
+        run: mypy src tests
+
+  test:
+    name: Pytest & Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and dev tools
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Run pytest with coverage threshold
+        run: pytest --cov=fleet_fuel_analytics --cov-fail-under=85
+
+  build:
+    name: Wheel Build & CLI Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade pip build
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Install built wheel and run end-to-end CLI smoke test
+        run: |
+          pip install --force-reinstall dist/*.whl
+          python -m fleet_fuel_analytics all --output-dir /tmp/ci-out
+          test -f /tmp/ci-out/data/fleet_analytics.db
+          test -f /tmp/ci-out/kpis.json
+          test -f /tmp/ci-out/charts/monthly_fleet_consumption.png
+          test -f /tmp/ci-out/charts/budget_vs_actual_by_vessel.png
